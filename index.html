@@ -1,0 +1,326 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>商品バーコード読み取り</title>
+
+<script src="https://unpkg.com/@ericblade/quagga2@1.2.6/dist/quagga.min.js"></script>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 20px;
+  background: #111827;
+  color: white;
+  font-family: sans-serif;
+  text-align: center;
+}
+
+h2 { margin: 10px 0 8px; }
+
+p { color: #cbd5e1; font-size: 14px; }
+
+#scanner {
+  width: 100%;
+  max-width: 520px;
+  margin: 20px auto;
+  position: relative;
+  overflow: hidden;
+  border: 2px solid white;
+  border-radius: 12px;
+  background: #000;
+  aspect-ratio: 4 / 3;
+}
+
+#scanner video,
+#scanner canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+#scanner canvas.drawingBuffer {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.guide {
+  position: absolute;
+  z-index: 5;
+  top: 30%;
+  left: 5%;
+  width: 90%;
+  height: 40%;
+  border: 2px solid white;
+  pointer-events: none;
+}
+
+.scan-line {
+  position: absolute;
+  z-index: 6;
+  top: 30%;
+  left: 5%;
+  width: 90%;
+  height: 2px;
+  background: red;
+  box-shadow: 0 0 10px red;
+  animation: scanMove 2s linear infinite;
+}
+
+@keyframes scanMove {
+  0% { top: 30%; }
+  100% { top: 70%; }
+}
+
+button {
+  border: 0;
+  border-radius: 10px;
+  padding: 14px 22px;
+  margin: 6px;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+#startButton { background: #22c55e; color: white; }
+#stopButton { background: #64748b; color: white; }
+#lightButton { background: #facc15; color: #111; }
+
+#result {
+  margin: 18px auto;
+  padding: 15px;
+  max-width: 520px;
+  background: #1f2937;
+  border-radius: 10px;
+  word-break: break-all;
+  font-size: 18px;
+}
+
+#janCode {
+  font-size: 24px;
+  font-weight: bold;
+  letter-spacing: 2px;
+}
+
+.hidden { display: none; }
+</style>
+</head>
+
+<body>
+
+<h2>商品バーコード読み取り</h2>
+<p>バーコードを白い枠の中に合わせてください。</p>
+
+<div id="scanner">
+  <div class="guide"></div>
+  <div class="scan-line"></div>
+</div>
+
+<div>
+  <button id="startButton" onclick="startScanner()">カメラを起動</button>
+  <button id="stopButton" onclick="stopScanner()" class="hidden">停止</button>
+  <button id="lightButton" onclick="toggleLight()" class="hidden">ライト ON/OFF</button>
+</div>
+
+<div id="result">
+  <div>読み取ったJANコード</div>
+  <div id="janCode">未読み取り</div>
+  <p id="message">カメラを起動してください。</p>
+</div>
+
+<button id="returnButton" class="hidden" onclick="returnToApp()">
+  商品登録画面に戻る
+</button>
+
+<script>
+let running = false;
+let locked = false;
+let detectionCount = 0;
+let detectedJan = "";
+let scannerReady = false;
+let torchOn = false;
+
+const params = new URLSearchParams(location.search);
+const returnOrigin = params.get("origin");
+const returnToken = params.get("token");
+
+async function startScanner() {
+  if (running) return;
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    document.getElementById("message").textContent =
+      "このブラウザではカメラを利用できません。";
+    return;
+  }
+
+  document.getElementById("message").textContent = "カメラを起動しています。";
+  document.getElementById("startButton").disabled = true;
+
+  Quagga.init({
+    inputStream: {
+      name: "Live",
+      type: "LiveStream",
+      target: document.querySelector("#scanner"),
+      constraints: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
+      }
+    },
+    locator: {
+      patchSize: "medium",
+      halfSample: true
+    },
+    numOfWorkers: 0,
+    frequency: 10,
+    decoder: {
+      readers: [
+        "ean_reader",
+        "ean_8_reader",
+        "upc_reader",
+        "upc_e_reader"
+      ]
+    },
+    locate: true
+  }, function(err) {
+    if (err) {
+      document.getElementById("message").textContent =
+        "カメラを起動できませんでした：" + err.message;
+      document.getElementById("startButton").disabled = false;
+      return;
+    }
+
+    Quagga.start();
+    running = true;
+
+    document.getElementById("startButton").classList.add("hidden");
+    document.getElementById("stopButton").classList.remove("hidden");
+    document.getElementById("message").textContent =
+      "バーコードを読み取っています。";
+
+    checkTorch();
+  });
+}
+
+function validateJAN(code) {
+  if (!/^\d+$/.test(code)) return false;
+
+  if (code.length !== 8 && code.length !== 13) return false;
+
+  const digits = code.split("").map(Number);
+  const checkDigit = digits.pop();
+
+  let sum = 0;
+  for (let i = digits.length - 1, weight = 3; i >= 0; i--, weight = 4 - weight) {
+    sum += digits[i] * weight;
+  }
+
+  return (10 - (sum % 10)) % 10 === checkDigit;
+}
+
+Quagga.onDetected(function(data) {
+  if (!running || locked) return;
+
+  const code = data.codeResult.code;
+
+  if (!validateJAN(code)) {
+    detectionCount = 0;
+    return;
+  }
+
+  if (detectedJan === code) {
+    detectionCount++;
+  } else {
+    detectedJan = code;
+    detectionCount = 1;
+  }
+
+  if (detectionCount >= 2) {
+    locked = true;
+    showResult(code);
+  }
+});
+
+function showResult(code) {
+  stopScanner();
+
+  document.getElementById("janCode").textContent = code;
+  document.getElementById("message").textContent =
+    "読み取りが完了しました。";
+
+  document.getElementById("returnButton").classList.remove("hidden");
+
+  if (navigator.vibrate) navigator.vibrate(100);
+
+  returnToApp();
+}
+
+function stopScanner() {
+  if (running) {
+    Quagga.stop();
+    running = false;
+  }
+
+  document.getElementById("stopButton").classList.add("hidden");
+  document.getElementById("startButton").classList.remove("hidden");
+  document.getElementById("startButton").disabled = false;
+  document.getElementById("lightButton").classList.add("hidden");
+}
+
+async function checkTorch() {
+  try {
+    const video = document.querySelector("#scanner video");
+    const track = video.srcObject.getVideoTracks()[0];
+    const capabilities = track.getCapabilities();
+
+    if (capabilities.torch) {
+      document.getElementById("lightButton").classList.remove("hidden");
+    }
+  } catch (e) {
+    // ライト非対応端末では表示しない
+  }
+}
+
+async function toggleLight() {
+  try {
+    const video = document.querySelector("#scanner video");
+    const track = video.srcObject.getVideoTracks()[0];
+    const capabilities = track.getCapabilities();
+
+    if (!capabilities.torch) return;
+
+    torchOn = !torchOn;
+    await track.applyConstraints({
+      advanced: [{ torch: torchOn }]
+    });
+  } catch (e) {
+    alert("この端末ではライトを切り替えられません。");
+  }
+}
+
+function returnToApp() {
+  if (!detectedJan) return;
+
+  if (window.opener && returnOrigin && returnToken) {
+    window.opener.postMessage({
+      type: "JAN_SCANNED",
+      jan: detectedJan,
+      token: returnToken
+    }, returnOrigin);
+
+    document.getElementById("message").textContent =
+      "商品登録画面にJANコードを送りました。";
+  } else {
+    document.getElementById("message").textContent =
+      "JANコードを読み取りました。商品登録画面との接続は次の設定で行います。";
+  }
+}
+
+</script>
+</body>
+</html>
