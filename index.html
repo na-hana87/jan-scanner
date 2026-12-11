@@ -3,858 +3,478 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>商品読み取りカメラ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>商品登録スキャナー</title>
 
-<script src="https://unpkg.com/@ericblade/quagga2@1.2.6/dist/quagga.min.js"></script>
+<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 
 <style>
 * { box-sizing: border-box; }
-
 body {
   margin: 0;
+  padding: 16px;
+  background: #f4f6f8;
+  color: #222;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+}
+.container {
+  max-width: 600px;
+  margin: 0 auto;
+}
+h2 { font-size: 21px; margin: 8px 0 16px; }
+button, .file-label {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
   padding: 14px;
-  background: #101418;
-  color: #fff;
-  font-family: sans-serif;
+  margin: 10px 0;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
 }
-
-h2 {
-  font-size: 20px;
-  margin: 4px 0 12px;
-}
-
-.sub {
-  font-size: 13px;
-  color: #c5cbd1;
+.primary { background: #1769aa; color: white; }
+.secondary { background: #e1e7ed; color: #222; }
+.danger { background: #b83232; color: white; }
+.hidden { display: none !important; }
+.status {
+  background: white;
+  border-radius: 10px;
+  padding: 12px;
+  margin: 12px 0;
+  white-space: pre-wrap;
   line-height: 1.5;
+  font-size: 14px;
 }
-
-#camera {
+.camera-box {
   position: relative;
   width: 100%;
-  min-height: 240px;
-  margin-top: 12px;
-  background: #000;
+  background: #111;
   border-radius: 12px;
   overflow: hidden;
-}
-
-#camera video {
-  display: block;
-  width: 100% !important;
-  height: auto !important;
   min-height: 220px;
-  object-fit: contain;
+  aspect-ratio: 4 / 3;
 }
-
-#camera canvas.drawingBuffer {
-  position: absolute !important;
-  top: 0;
-  left: 0;
-  width: 100% !important;
-  height: 100% !important;
-  pointer-events: none;
+video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 220px;
+  object-fit: cover;
+  background: #111;
 }
-
-.redline {
+.scan-line {
   position: absolute;
   left: 5%;
   right: 5%;
   top: 50%;
   height: 2px;
-  background: #ff3030;
-  box-shadow: 0 0 8px #ff3030;
+  background: #ff3333;
+  box-shadow: 0 0 7px #ff3333;
   pointer-events: none;
-  z-index: 5;
 }
-
-#ocrVideo {
-  display: block;
+.preview {
   width: 100%;
-  height: auto;
-  min-height: 220px;
+  max-height: 360px;
   object-fit: contain;
+  background: #222;
+  border-radius: 10px;
+  margin-top: 10px;
 }
-
-#ocrOverlay {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.ocrbox {
-  position: absolute;
-  border: 2px solid #ffd400;
-  background: rgba(255,212,0,.12);
-  color: #fff;
-  text-shadow: 0 1px 2px #000;
-  font-size: 11px;
-  padding: 2px;
-  border-radius: 3px;
-  pointer-events: auto;
-  overflow: hidden;
-}
-
-.ocrbox.selected {
-  border: 3px solid #1ee879;
-  background: rgba(30,232,121,.28);
-}
-
-#status {
-  font-size: 13px;
-  margin: 12px 0;
-  color: #dce2e8;
-  min-height: 20px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-#picked {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: #263039;
-  border-radius: 9px;
-  padding: 10px;
-  min-height: 44px;
-  font-size: 14px;
-}
-
-button {
+textarea {
   width: 100%;
-  padding: 13px;
-  border: 0;
+  min-height: 110px;
+  padding: 12px;
+  border: 1px solid #bbb;
   border-radius: 9px;
-  margin-top: 9px;
-  font-size: 15px;
-  font-weight: bold;
-  cursor: pointer;
+  font-size: 17px;
+  line-height: 1.5;
 }
-
-button:disabled {
-  opacity: .5;
-  cursor: wait;
-}
-
-.green { background: #16834b; color: white; }
-.blue { background: #1769aa; color: white; }
-.gray { background: #e8edf1; color: #17212a; }
-
-.switch {
-  background: #35434f;
-  color: white;
-  border: 1px solid #60717e;
-}
-
-.row {
+.mode-buttons {
   display: flex;
   gap: 8px;
 }
-
-.row button { flex: 1; }
-
-.hidden { display: none !important; }
-
-.navigation {
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid #39434b;
-}
-
-.navigation-title {
-  color: #c5cbd1;
-  font-size: 12px;
-  margin-bottom: 3px;
-}
+.mode-buttons button { flex: 1; }
+.small { font-size: 13px; color: #555; line-height: 1.5; }
 </style>
 </head>
 
 <body>
+<div class="container">
+  <h2>商品登録スキャナー</h2>
 
-<h2 id="title">商品読み取り</h2>
-
-<div class="sub" id="instruction">
-カメラを準備しています...
-</div>
-
-<div id="camera">
-  <video id="ocrVideo" class="hidden" autoplay playsinline muted></video>
-  <div id="ocrOverlay" class="hidden"></div>
-  <div id="redline" class="redline hidden"></div>
-</div>
-
-<div id="status">起動中...</div>
-
-<div id="ocrControls" class="hidden">
-  <div class="sub">
-    商品名にしたい文字の枠をタップしてください。
-    複数の枠を選択できます。
-    日本語・英語の文字を対象にしています。
+  <div class="mode-buttons">
+    <button class="primary" id="barcodeModeButton" onclick="switchMode('barcode')">バーコード読み取り</button>
+    <button class="secondary" id="ocrModeButton" onclick="switchMode('ocr')">商品名OCR</button>
   </div>
 
-  <div id="picked">選択した文字はここに表示されます。</div>
+  <div id="barcodeArea">
+    <div class="status" id="barcodeStatus">カメラを起動するには「カメラを起動」を押してください。</div>
 
-  <div class="row">
-    <button class="gray" onclick="clearSelection()">選択解除</button>
-    <button class="green" onclick="sendOcrText()">この文字を商品名にする</button>
+    <div class="camera-box">
+      <video id="barcodeVideo" autoplay muted playsinline webkit-playsinline></video>
+      <div class="scan-line"></div>
+    </div>
+
+    <button class="primary" id="startCameraButton" onclick="startBarcodeCamera()">カメラを起動</button>
+    <button class="secondary hidden" id="retryCameraButton" onclick="startBarcodeCamera()">カメラを再起動</button>
+    <button class="danger" onclick="stopBarcodeCamera(true)">カメラを停止</button>
+
+    <p class="small">JANコードを赤い線に合わせてください。読み取り後、自動的に登録画面へ戻ります。</p>
   </div>
-</div>
 
-<div class="navigation">
-  <div class="navigation-title">読み取り方法の変更</div>
+  <div id="ocrArea" class="hidden">
+    <div class="status" id="ocrStatus">商品名が写るように写真を撮影するか、画像を選択してください。</div>
 
-  <button id="switchBarcode" class="switch"
-    onclick="switchMode('barcode')">
-    ▦ バーコード読み取りに切り替え
-  </button>
+    <label class="file-label primary" for="photoInput">写真を撮影・選択する</label>
+    <input id="photoInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="loadPhoto(event)">
 
-  <button id="switchOcr" class="switch"
-    onclick="switchMode('ocr')">
-    ▣ 商品名読み取りに切り替え
-  </button>
+    <img id="photoPreview" class="preview hidden" alt="選択した写真">
 
-  <button class="gray" onclick="returnToApp()">
-    ← 商品登録画面に戻る
-  </button>
+    <button class="primary" id="recognizeButton" onclick="recognizePhoto()" disabled>写真から商品名を読み取る</button>
+
+    <label for="ocrResult">読み取った商品名（必要に応じて修正）</label>
+    <textarea id="ocrResult" placeholder="ここに商品名が表示されます"></textarea>
+
+    <button class="primary" onclick="sendOcrText()">この商品名を登録画面へ送る</button>
+  </div>
+
+  <button class="secondary" onclick="returnToApp()">登録画面へ戻る</button>
 </div>
 
 <script>
+"use strict";
+
 const params = new URLSearchParams(location.search);
+const mode = params.get("mode") || "barcode";
+const appOrigin = params.get("origin") || "";
+const token = params.get("token") || "";
 
-const mode = params.get('mode') || 'barcode';
-const returnOrigin = params.get('origin') || '';
-const returnToken = params.get('token') || '';
+const video = document.getElementById("barcodeVideo");
+const barcodeStatus = document.getElementById("barcodeStatus");
+const retryButton = document.getElementById("retryCameraButton");
+const startButton = document.getElementById("startCameraButton");
 
-let barcodeStarted = false;
-let stream = null;
-let worker = null;
-let ocrTimer = null;
-let ocrBusy = false;
-let ocrItems = [];
-let selected = new Set();
-let sent = false;
-let switchingMode = false;
-let barcodeDetectedHandler = null;
-let barcodeLastCode = '';
-let barcodeSameCount = 0;
+let cameraStream = null;
+let reader = null;
+let cameraStarting = false;
+let scanActive = false;
+let lastCode = "";
+let sameCodeCount = 0;
+let selectedPhoto = null;
+let ocrWorker = null;
+let sending = false;
 
-function validReturnOrigin() {
-  try {
-    const u = new URL(returnOrigin);
-
-    return u.protocol === 'https:' &&
-      (
-        u.hostname === 'script.google.com' ||
-        u.hostname.endsWith('.googleusercontent.com')
-      );
-  } catch(e) {
-    return false;
-  }
+function validParentOrigin() {
+  return /^https:\/\/(script\.google\.com|[a-z0-9-]+\.googleusercontent\.com)$/i.test(appOrigin);
 }
 
-function postToApp(type, payload) {
-  if (!validReturnOrigin() || !returnToken || !window.opener) {
-    return false;
-  }
-
-  window.opener.postMessage(
-    Object.assign({
-      type: type,
-      token: returnToken
-    }, payload || {}),
-    returnOrigin
-  );
-
-  return true;
-}
-
-function sendToApp(type, payload) {
-  if (sent) return;
-
-  if (!postToApp(type, payload)) {
-    document.getElementById('status').textContent =
-      '元の登録画面へ戻せません。登録画面から開き直してください。';
+function sendToApp(type, data = {}) {
+  if (!validParentOrigin() || !token) {
+    showBarcodeError("登録画面との接続情報が確認できません。GASから開き直してください。");
     return;
   }
 
-  sent = true;
-  stopMedia();
+  if (!window.opener || window.opener.closed) {
+    alert("登録画面が見つかりません。登録画面から開き直してください。");
+    return;
+  }
 
-  setTimeout(() => window.close(), 250);
+  window.opener.postMessage({
+    type: type,
+    token: token,
+    ...data
+  }, appOrigin);
 }
 
-function normalizeCode(value) {
-  return String(value || '').replace(/[^\d]/g, '');
+function showBarcodeError(message) {
+  barcodeStatus.textContent = message;
+  retryButton.classList.remove("hidden");
+  startButton.classList.remove("hidden");
 }
-
-// ==============================
-// 画面切り替え
-// ==============================
 
 function switchMode(nextMode) {
-  if (nextMode !== 'barcode' && nextMode !== 'ocr') return;
-  if (nextMode === mode) return;
-
-  switchingMode = true;
-
-  document.getElementById('switchBarcode').disabled = true;
-  document.getElementById('switchOcr').disabled = true;
-
-  document.getElementById('status').textContent =
-    'カメラを停止して画面を切り替えています...';
-
-  stopMedia();
-
-  const nextUrl = new URL(location.href);
-  nextUrl.searchParams.set('mode', nextMode);
-  nextUrl.searchParams.set('origin', returnOrigin);
-  nextUrl.searchParams.set('token', returnToken);
-
-  location.replace(nextUrl.toString());
+  const url = new URL(location.href);
+  url.searchParams.set("mode", nextMode);
+  location.href = url.toString();
 }
 
-// ==============================
-// カメラの事前確認
-// ==============================
-
-async function checkCameraPermission() {
-  if (!navigator.mediaDevices ||
-      !navigator.mediaDevices.getUserMedia) {
-    throw new Error(
-      'カメラ機能を利用できません。HTTPS接続とブラウザの対応状況を確認してください。'
-    );
-  }
-
-  document.getElementById('status').textContent =
-    'カメラの使用許可を確認しています...';
-
-  // 一度カメラを取得して、使用許可とデバイスを確認
-  const testStream = await navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: {
-      facingMode: { ideal: 'environment' }
-    }
-  });
-
-  testStream.getTracks().forEach(track => track.stop());
+function setModeView() {
+  const isBarcode = mode !== "ocr";
+  document.getElementById("barcodeArea").classList.toggle("hidden", !isBarcode);
+  document.getElementById("ocrArea").classList.toggle("hidden", isBarcode);
+  document.getElementById("barcodeModeButton").className = isBarcode ? "primary" : "secondary";
+  document.getElementById("ocrModeButton").className = isBarcode ? "secondary" : "primary";
 }
 
-// ==============================
-// バーコード読み取り
-// ==============================
-
-async function startBarcode() {
-  document.getElementById('title').textContent =
-    '▦ バーコード読み取り';
-
-  document.getElementById('instruction').textContent =
-    '赤い線にJANコードを合わせてください。読み取り後、自動で登録画面に戻ります。';
-
-  document.getElementById('redline').classList.remove('hidden');
-  document.getElementById('ocrVideo').classList.add('hidden');
-  document.getElementById('ocrOverlay').classList.add('hidden');
-  document.getElementById('ocrControls').classList.add('hidden');
-
-  document.getElementById('switchBarcode').disabled = true;
-  document.getElementById('switchOcr').disabled = false;
-
-  await checkCameraPermission();
-
-  if (typeof Quagga === 'undefined') {
-    throw new Error('バーコード読み取りライブラリを読み込めません。');
-  }
-
-  document.getElementById('status').textContent =
-    'バーコードカメラを起動しています...';
-
-  const cameraTarget = document.getElementById('camera');
+async function waitForVideo(videoElement) {
+  if (videoElement.readyState >= 2 && videoElement.videoWidth > 0) return;
 
   await new Promise((resolve, reject) => {
-    Quagga.init({
-      inputStream: {
-        name: 'Live',
-        type: 'LiveStream',
-        target: cameraTarget,
-        constraints: {
-          facingMode: { ideal: 'environment' },
-          width: { min: 640, ideal: 1280 },
-          height: { min: 480, ideal: 720 }
-        },
-        area: {
-          top: '20%',
-          right: '5%',
-          left: '5%',
-          bottom: '20%'
-        }
-      },
-      locator: {
-        patchSize: 'medium',
-        halfSample: true
-      },
-      numOfWorkers: 0,
-      frequency: 10,
-      decoder: {
-        readers: [
-          'ean_reader',
-          'ean_8_reader',
-          'upc_reader',
-          'upc_e_reader'
-        ]
-      },
-      locate: true
-    }, err => {
-      if (err) {
-        reject(err);
-        return;
-      }
+    let finished = false;
+    const timer = setTimeout(() => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      reject(new Error("カメラ映像の準備に時間がかかっています。"));
+    }, 12000);
 
-      try {
-        barcodeDetectedHandler = result => {
-          if (sent || switchingMode) return;
-
-          const code = normalizeCode(
-            result &&
-            result.codeResult &&
-            result.codeResult.code
-          );
-
-          if (![8, 12, 13, 14].includes(code.length)) return;
-
-          if (code === barcodeLastCode) {
-            barcodeSameCount++;
-          } else {
-            barcodeLastCode = code;
-            barcodeSameCount = 1;
-          }
-
-          if (barcodeSameCount >= 2) {
-            document.getElementById('status').textContent =
-              '読み取りました：' + code;
-
-            sendToApp('JAN_SCANNED', { jan: code });
-          }
-        };
-
-        Quagga.onDetected(barcodeDetectedHandler);
-        Quagga.start();
-
-        barcodeStarted = true;
-
-        document.getElementById('status').textContent =
-          'バーコードを読み取っています...';
-
+    function done() {
+      if (finished) return;
+      if (videoElement.videoWidth > 0 && videoElement.videoHeight > 0) {
+        finished = true;
+        cleanup();
         resolve();
-      } catch(e) {
-        reject(e);
+      }
+    }
+
+    function cleanup() {
+      clearTimeout(timer);
+      videoElement.removeEventListener("loadedmetadata", done);
+      videoElement.removeEventListener("canplay", done);
+      videoElement.removeEventListener("playing", done);
+    }
+
+    videoElement.addEventListener("loadedmetadata", done);
+    videoElement.addEventListener("canplay", done);
+    videoElement.addEventListener("playing", done);
+    done();
+  });
+}
+
+async function startBarcodeCamera() {
+  if (cameraStarting) return;
+  cameraStarting = true;
+  scanActive = false;
+  startButton.disabled = true;
+  retryButton.classList.add("hidden");
+  barcodeStatus.textContent = "カメラを起動しています…";
+
+  try {
+    await stopBarcodeCamera(false);
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error("このブラウザではカメラを利用できません。Safariで開き直してください。");
+    }
+    if (!window.ZXing || !window.ZXing.BrowserMultiFormatReader) {
+      throw new Error("バーコード読み取り機能を読み込めませんでした。通信状態を確認してください。");
+    }
+
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        }
+      });
+    } catch (firstError) {
+      // iPhoneで理想条件の指定が通らない場合に、より単純な条件で再試行
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: "environment" }
+      });
+    }
+
+    cameraStream = stream;
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
+    video.muted = true;
+    video.autoplay = true;
+    video.srcObject = stream;
+
+    await waitForVideo(video);
+
+    try {
+      await video.play();
+    } catch (playError) {
+      throw new Error("映像の再生が許可されませんでした。画面の「カメラを起動」をもう一度押してください。");
+    }
+
+    await waitForVideo(video);
+
+    reader = new ZXing.BrowserMultiFormatReader();
+    scanActive = true;
+    lastCode = "";
+    sameCodeCount = 0;
+
+    barcodeStatus.textContent = "カメラ起動完了。\nJANコードを赤い線に合わせてください。";
+    startButton.classList.add("hidden");
+
+    reader.decodeFromVideoElementContinuously(video, (result, error) => {
+      if (!scanActive || sending) return;
+
+      if (result) {
+        const code = String(result.getText() || "").replace(/\D/g, "");
+        if (!/^(8|12|13|14)$/.test(String(code.length)) || !/^\d+$/.test(code)) {
+          lastCode = "";
+          sameCodeCount = 0;
+          return;
+        }
+
+        if (code === lastCode) {
+          sameCodeCount++;
+        } else {
+          lastCode = code;
+          sameCodeCount = 1;
+        }
+
+        if (sameCodeCount >= 2) {
+          sending = true;
+          barcodeStatus.textContent = "JANコードを読み取りました。\n登録画面へ戻ります。";
+          stopBarcodeCamera(false);
+          sendToApp("JAN_SCANNED", { jan: code, code: code });
+          setTimeout(() => window.close(), 300);
+        }
       }
     });
-  });
 
-  // 映像が生成されたか確認
-  setTimeout(() => {
-    if (sent || switchingMode) return;
+  } catch (error) {
+    await stopBarcodeCamera(false);
+    let message = error && error.message ? error.message : String(error);
 
-    const video = cameraTarget.querySelector('video');
-
-    if (!video || !video.srcObject) {
-      document.getElementById('status').textContent =
-        'カメラ映像を取得できません。ブラウザのカメラ許可を確認してください。';
+    if (error && error.name === "NotAllowedError") {
+      message = "カメラの使用が許可されていません。\niPhoneの設定でSafariのカメラを許可してください。";
+    } else if (error && error.name === "NotFoundError") {
+      message = "カメラが見つかりませんでした。";
+    } else if (error && error.name === "NotReadableError") {
+      message = "カメラを起動できません。他のアプリでカメラを使用していないか確認してください。";
     }
-  }, 2500);
-}
 
-// ==============================
-// OCR用画像補正
-// ==============================
-
-function prepareOcrImage(video) {
-  const canvas = document.createElement('canvas');
-
-  // 2倍に拡大して小さな文字を読みやすくする
-  const scale = Math.min(2, 2000 / video.videoWidth);
-
-  canvas.width = Math.round(video.videoWidth * scale);
-  canvas.height = Math.round(video.videoHeight * scale);
-
-  const ctx = canvas.getContext('2d', {
-    willReadFrequently: true
-  });
-
-  ctx.drawImage(
-    video,
-    0,
-    0,
-    canvas.width,
-    canvas.height
-  );
-
-  const image = ctx.getImageData(
-    0,
-    0,
-    canvas.width,
-    canvas.height
-  );
-
-  const pixels = image.data;
-
-  for (let i = 0; i < pixels.length; i += 4) {
-    const gray =
-      0.299 * pixels[i] +
-      0.587 * pixels[i + 1] +
-      0.114 * pixels[i + 2];
-
-    // コントラスト補正
-    let value = (gray - 128) * 1.35 + 128;
-
-    value = Math.max(0, Math.min(255, value));
-
-    pixels[i] = value;
-    pixels[i + 1] = value;
-    pixels[i + 2] = value;
-  }
-
-  ctx.putImageData(image, 0, 0);
-
-  return canvas;
-}
-
-// ==============================
-// OCRの文字種を日本語・英語に限定
-// ==============================
-
-function filterJapaneseEnglish(text) {
-  return String(text || '')
-    // 日本語、英語、数字、一般的な記号のみ残す
-    .replace(
-      /[^\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFFa-zA-Z0-9０-９Ａ-Ｚａ-ｚ\s.,:;!?'"()（）［］【】「」『』・ー－‐＆&％%＋+\-\/\\]/g,
-      ''
-    )
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-// ==============================
-// 商品名OCR
-// ==============================
-
-async function startOcr() {
-  document.getElementById('title').textContent =
-    '▣ 商品名読み取り';
-
-  document.getElementById('instruction').textContent =
-    '日本語・英語の文字を認識します。商品名が大きく映るようにしてください。';
-
-  document.getElementById('redline').classList.add('hidden');
-  document.getElementById('ocrVideo').classList.remove('hidden');
-  document.getElementById('ocrOverlay').classList.remove('hidden');
-  document.getElementById('ocrControls').classList.remove('hidden');
-
-  document.getElementById('switchBarcode').disabled = false;
-  document.getElementById('switchOcr').disabled = true;
-
-  await checkCameraPermission();
-
-  stream = await navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: {
-      facingMode: { ideal: 'environment' },
-      width: { ideal: 1920 },
-      height: { ideal: 1080 }
-    }
-  });
-
-  const video = document.getElementById('ocrVideo');
-
-  video.srcObject = stream;
-  await video.play();
-
-  if (typeof Tesseract === 'undefined') {
-    throw new Error('日本語・英語OCRライブラリを読み込めません。');
-  }
-
-  document.getElementById('status').textContent =
-    '日本語・英語の文字認識エンジンを準備しています。初回は時間がかかります...';
-
-  // 日本語と英語だけをOCRエンジンに指定
-  worker = await Tesseract.createWorker(
-    'jpn+eng',
-    1,
-    {
-      logger: m => {
-        if (m.status) {
-          const pct = m.progress
-            ? ' ' + Math.round(m.progress * 100) + '%'
-            : '';
-
-          document.getElementById('status').textContent =
-            '文字認識エンジン：' + m.status + pct;
-        }
-      }
-    }
-  );
-
-  await worker.setParameters({
-    preserve_interword_spaces: '1',
-    tessedit_pageseg_mode: '6'
-  });
-
-  document.getElementById('status').textContent =
-    '日本語・英語を認識中です。商品名の枠をタップしてください。';
-
-  runOcr();
-}
-
-async function runOcr() {
-  if (!stream || sent || switchingMode) return;
-
-  if (!ocrBusy) {
-    ocrBusy = true;
-
-    try {
-      const video = document.getElementById('ocrVideo');
-
-      if (video.readyState >= 2 &&
-          video.videoWidth &&
-          worker) {
-
-        const canvas = prepareOcrImage(video);
-
-        const result = await worker.recognize(canvas);
-
-        if (!switchingMode && !sent) {
-          drawOcr(
-            result.data,
-            canvas.width,
-            canvas.height
-          );
-        }
-      }
-    } catch(e) {
-      document.getElementById('status').textContent =
-        '文字認識中です。商品に近づけてピントと明るさを調整してください。';
-    } finally {
-      ocrBusy = false;
-    }
-  }
-
-  if (stream && !sent && !switchingMode) {
-    ocrTimer = setTimeout(runOcr, 1500);
+    showBarcodeError("カメラを起動できませんでした。\n" + message);
+  } finally {
+    cameraStarting = false;
+    startButton.disabled = false;
   }
 }
 
-function drawOcr(data, w, h) {
-  const video = document.getElementById('ocrVideo');
-  const overlay = document.getElementById('ocrOverlay');
+async function stopBarcodeCamera(showMessage) {
+  scanActive = false;
 
-  const sx = video.clientWidth / w;
-  const sy = video.clientHeight / h;
-
-  // 日本語・英語以外の文字を除外
-  ocrItems = (data.lines || [])
-    .map(line => ({
-      text: filterJapaneseEnglish(line.text),
-      bbox: line.bbox
-    }))
-    .filter(item => item.text && item.bbox);
-
-  overlay.innerHTML = '';
-
-  ocrItems.forEach(item => {
-    const b = document.createElement('button');
-
-    b.className =
-      'ocrbox' + (selected.has(item.text) ? ' selected' : '');
-
-    b.style.left = item.bbox.x0 * sx + 'px';
-    b.style.top = item.bbox.y0 * sy + 'px';
-
-    b.style.width = Math.max(
-      30,
-      (item.bbox.x1 - item.bbox.x0) * sx
-    ) + 'px';
-
-    b.style.height = Math.max(
-      22,
-      (item.bbox.y1 - item.bbox.y0) * sy
-    ) + 'px';
-
-    b.textContent = item.text;
-
-    b.onclick = () => {
-      if (selected.has(item.text)) {
-        selected.delete(item.text);
-      } else {
-        selected.add(item.text);
-      }
-
-      b.classList.toggle(
-        'selected',
-        selected.has(item.text)
-      );
-
-      updatePicked();
-    };
-
-    overlay.appendChild(b);
-  });
-
-  document.getElementById('status').textContent =
-    ocrItems.length
-      ? '認識した文字：' + ocrItems.length +
-        'か所。枠をタップして選択してください。'
-      : '日本語・英語の文字を探しています。商品に近づけてください。';
-
-  updatePicked();
-}
-
-function selectedText() {
-  return ocrItems
-    .filter(item => selected.has(item.text))
-    .map(item => item.text)
-    .filter(Boolean)
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function updatePicked() {
-  document.getElementById('picked').textContent =
-    selectedText() || '選択した文字はここに表示されます。';
-}
-
-function clearSelection() {
-  selected.clear();
-
-  document.querySelectorAll('.ocrbox').forEach(b => {
-    b.classList.remove('selected');
-  });
-
-  updatePicked();
-}
-
-function sendOcrText() {
-  const text = selectedText();
-
-  if (!text) {
-    document.getElementById('status').textContent =
-      '商品名にする文字の枠を選択してください。';
-    return;
+  if (reader) {
+    try { reader.reset(); } catch (e) {}
+    reader = null;
   }
-
-  sendToApp('OCR_TEXT_SELECTED', { text: text });
-}
-
-// ==============================
-// カメラ停止・終了
-// ==============================
-
-function stopMedia() {
-  if (ocrTimer) {
-    clearTimeout(ocrTimer);
-    ocrTimer = null;
-  }
-
-  if (barcodeStarted && typeof Quagga !== 'undefined') {
-    try {
-      if (barcodeDetectedHandler) {
-        Quagga.offDetected(barcodeDetectedHandler);
-      } else {
-        Quagga.offDetected();
-      }
-
-      Quagga.stop();
-    } catch(e) {}
-
-    barcodeStarted = false;
-    barcodeDetectedHandler = null;
-  }
-
-  if (stream) {
-    stream.getTracks().forEach(track => track.stop());
-    stream = null;
-  }
-
-  const video = document.getElementById('ocrVideo');
 
   if (video) {
-    video.pause();
+    try { video.pause(); } catch (e) {}
     video.srcObject = null;
   }
 
-  if (worker) {
-    const oldWorker = worker;
-    worker = null;
-
-    oldWorker.terminate().catch(() => {});
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(track => {
+      try { track.stop(); } catch (e) {}
+    });
+    cameraStream = null;
   }
+
+  if (showMessage) {
+    barcodeStatus.textContent = "カメラを停止しました。";
+    startButton.classList.remove("hidden");
+    retryButton.classList.add("hidden");
+  }
+}
+
+function loadPhoto(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+
+  if (!file.type.startsWith("image/")) {
+    document.getElementById("ocrStatus").textContent = "画像ファイルを選択してください。";
+    return;
+  }
+
+  selectedPhoto = file;
+  const preview = document.getElementById("photoPreview");
+  preview.src = URL.createObjectURL(file);
+  preview.classList.remove("hidden");
+  document.getElementById("recognizeButton").disabled = false;
+  document.getElementById("ocrStatus").textContent = "写真を読み込みました。商品名を読み取れます。";
+  document.getElementById("ocrResult").value = "";
+}
+
+function cleanRecognizedText(text) {
+  return String(text || "")
+    .replace(/[^\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}A-Za-z0-9ー々〆ヵヶ\s]/gu, "")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n+/g, "\n")
+    .trim();
+}
+
+async function recognizePhoto() {
+  if (!selectedPhoto) {
+    document.getElementById("ocrStatus").textContent = "先に写真を撮影するか選択してください。";
+    return;
+  }
+
+  const button = document.getElementById("recognizeButton");
+  const status = document.getElementById("ocrStatus");
+  button.disabled = true;
+  status.textContent = "写真を解析しています。少しお待ちください…";
+
+  try {
+    if (!ocrWorker) {
+      ocrWorker = await Tesseract.createWorker("jpn+eng", 1, {
+        logger: info => {
+          if (info.status) {
+            const percent = info.progress ? " " + Math.round(info.progress * 100) + "%" : "";
+            status.textContent = "文字を解析しています：" + info.status + percent;
+          }
+        }
+      });
+      await ocrWorker.setParameters({
+        preserve_interword_spaces: "1"
+      });
+    }
+
+    const result = await ocrWorker.recognize(selectedPhoto);
+    const recognized = cleanRecognizedText(result.data.text || "");
+
+    document.getElementById("ocrResult").value = recognized;
+    status.textContent = recognized
+      ? "読み取りが完了しました。商品名を確認・修正してください。"
+      : "文字を読み取れませんでした。明るい場所で撮影し直してください。";
+
+  } catch (error) {
+    status.textContent = "OCRに失敗しました。\n" + (error.message || error);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function sendOcrText() {
+  const text = document.getElementById("ocrResult").value.trim();
+
+  if (!text) {
+    document.getElementById("ocrStatus").textContent = "商品名を入力してください。";
+    return;
+  }
+
+  if (!validParentOrigin() || !token) {
+    document.getElementById("ocrStatus").textContent = "登録画面との接続情報が確認できません。GASから開き直してください。";
+    return;
+  }
+
+  sendToApp("OCR_TEXT_SELECTED", { text: text, productName: text });
+  document.getElementById("ocrStatus").textContent = "登録画面へ送信しました。";
+  setTimeout(() => window.close(), 300);
 }
 
 function returnToApp() {
-  if (sent) return;
-
-  document.getElementById('status').textContent =
-    '商品登録画面に戻っています...';
-
-  stopMedia();
-
-  if (postToApp('SCANNER_CLOSED')) {
-    sent = true;
-
-    setTimeout(() => window.close(), 200);
-  } else {
-    window.close();
-  }
+  stopBarcodeCamera(false);
+  sendToApp("SCANNER_CLOSED");
+  setTimeout(() => window.close(), 200);
 }
 
-window.addEventListener('pagehide', () => {
-  stopMedia();
-
-  if (!switchingMode && !sent) {
-    postToApp('SCANNER_CLOSED');
-  }
+window.addEventListener("pagehide", () => {
+  stopBarcodeCamera(false);
 });
 
-window.addEventListener('beforeunload', () => {
-  stopMedia();
-
-  if (!switchingMode && !sent) {
-    postToApp('SCANNER_CLOSED');
-  }
-});
-
-// ==============================
-// 起動
-// ==============================
-
-(async function init() {
-  try {
-    if (!validReturnOrigin() || !returnToken) {
-      document.getElementById('status').textContent =
-        '登録画面から起動してください。';
-      return;
-    }
-
-    if (mode === 'ocr') {
-      await startOcr();
-    } else {
-      await startBarcode();
-    }
-  } catch(e) {
-    stopMedia();
-
-    const message = e && e.message
-      ? e.message
-      : String(e);
-
-    document.getElementById('status').textContent =
-      'カメラを起動できません：' + message;
-
-    sendToApp('SCANNER_ERROR', {
-      message: 'カメラを起動できません：' + message
-    });
-  }
-})();
+setModeView();
 </script>
 </body>
 </html>
