@@ -121,6 +121,12 @@ video {
   flex: 0 0 auto;
 }
 
+.candidate-order {
+  min-width: 22px;
+  color: #1769aa;
+  font-weight: 700;
+}
+
 .candidate-item:has(input:checked) {
   border-color: #1769aa;
   background: #eef6fc;
@@ -201,12 +207,13 @@ video {
 
     <div id="candidateArea" class="hidden">
       <div class="status">
-        商品名の候補を選択してください。
+        商品名を1行ずつ表示しています。登録する行にチェックを入れてください。
+        複数選択した場合は、チェックした順番につなげます。
       </div>
       <div id="candidateList" class="candidate-list"></div>
       <button class="primary" id="confirmCandidateButton"
         onclick="sendSelectedCandidate()" disabled>
-        この商品名で登録画面に反映
+        選択した商品名を登録画面に反映
       </button>
     </div>
 
@@ -254,7 +261,7 @@ let previewObjectUrl = null;
 let ocrSending = false;
 let ocrTimeoutId = null;
 let ocrCandidates = [];
-let selectedCandidateIndex = -1;
+let selectedCandidateIndices = [];
 
 /* =========================================
    GASへのメッセージ送信
@@ -314,13 +321,15 @@ window.addEventListener("message", event => {
       ? rawLines
       : (data.productName ? [data.productName] : []);
 
+    // OCR結果に複数行が含まれている場合も、改行ごとに候補を分ける。
     ocrCandidates = [...new Set(
       sourceCandidates
-        .map(value => String(value || "").trim())
+        .flatMap(value => String(value || "").split(/\r?\n/))
+        .map(value => value.trim())
         .filter(Boolean)
     )];
 
-    selectedCandidateIndex = -1;
+    selectedCandidateIndices = [];
 
     if (!ocrCandidates.length) {
       document.getElementById("ocrStatus").textContent =
@@ -595,7 +604,7 @@ function loadPhoto(event) {
   document.getElementById("candidateList").innerHTML = "";
   document.getElementById("confirmCandidateButton").disabled = true;
   ocrCandidates = [];
-  selectedCandidateIndex = -1;
+  selectedCandidateIndices = [];
 
   document.getElementById("ocrStatus").textContent =
     "写真を読み込みました。商品名を自動解析します…";
@@ -694,38 +703,68 @@ function renderOcrCandidates() {
     const label = document.createElement("label");
     label.className = "candidate-item";
 
-    const radio = document.createElement("input");
-    radio.type = "radio";
-    radio.name = "ocrCandidate";
-    radio.value = String(index);
-    radio.addEventListener("change", () => {
-      selectedCandidateIndex = index;
-      confirmButton.disabled = false;
-    });
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.name = "ocrCandidate";
+    checkbox.value = String(index);
+
+    const order = document.createElement("span");
+    order.className = "candidate-order";
 
     const name = document.createElement("span");
     name.textContent = candidate;
 
-    label.appendChild(radio);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) {
+        // チェックした順番で配列に追加する。
+        selectedCandidateIndices.push(index);
+      } else {
+        selectedCandidateIndices = selectedCandidateIndices.filter(
+          selectedIndex => selectedIndex !== index
+        );
+      }
+
+      updateCandidateSelection();
+    });
+
+    label.appendChild(checkbox);
+    label.appendChild(order);
     label.appendChild(name);
     list.appendChild(label);
   });
+
+  updateCandidateSelection();
+}
+
+function updateCandidateSelection() {
+  const confirmButton = document.getElementById("confirmCandidateButton");
+  const items = document.querySelectorAll("#candidateList .candidate-item");
+
+  items.forEach((item, index) => {
+    const order = item.querySelector(".candidate-order");
+    const selectedOrder = selectedCandidateIndices.indexOf(index);
+    order.textContent = selectedOrder >= 0
+      ? (selectedOrder + 1) + "."
+      : "";
+  });
+
+  confirmButton.disabled = selectedCandidateIndices.length === 0;
 }
 
 function sendSelectedCandidate() {
-  if (
-    selectedCandidateIndex < 0 ||
-    selectedCandidateIndex >= ocrCandidates.length
-  ) {
+  if (!selectedCandidateIndices.length) {
     document.getElementById("ocrStatus").textContent =
-      "登録する商品名の候補を選択してください。";
+      "登録する商品名の行を1つ以上選択してください。";
     return;
   }
 
-  const productName = ocrCandidates[selectedCandidateIndex];
+  // 選択した順番で商品名を連結する（間に空白や改行は入れない）。
+  const productName = selectedCandidateIndices
+    .map(index => ocrCandidates[index])
+    .join("");
 
   document.getElementById("ocrStatus").textContent =
-    "選択した商品名を登録画面に反映しています。\n" +
+    "選択した行をつなげて登録画面に反映しています。\n" +
     productName;
 
   const sent = sendToApp("OCR_TEXT_SELECTED", {
