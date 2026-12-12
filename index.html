@@ -198,7 +198,6 @@ textarea {
     </button>
   </div>
 
-  <!-- バーコード -->
   <div id="barcodeArea">
 
     <div class="status" id="barcodeStatus">
@@ -226,12 +225,11 @@ textarea {
     </button>
 
     <p class="small">
-      JAN-13またはJAN-8のバーコードを赤い線付近に合わせてください。
+      JAN-13またはJAN-8を赤い線付近に合わせてください。
       読み取り後、自動的に登録画面へ戻ります。
     </p>
   </div>
 
-  <!-- OCR -->
   <div id="ocrArea" class="hidden">
 
     <div class="status" id="ocrStatus">
@@ -307,17 +305,9 @@ const appOrigin = params.get("origin") || "";
 const token = params.get("token") || "";
 
 const video = document.getElementById("barcodeVideo");
-
-const barcodeStatus =
-  document.getElementById("barcodeStatus");
-
-const startButton =
-  document.getElementById("startCameraButton");
-
-const retryButton =
-  document.getElementById("retryCameraButton");
-
-const SCANNER_ORIGIN = location.origin;
+const barcodeStatus = document.getElementById("barcodeStatus");
+const startButton = document.getElementById("startCameraButton");
+const retryButton = document.getElementById("retryCameraButton");
 
 let barcodeReader = null;
 let barcodeControls = null;
@@ -332,6 +322,7 @@ let candidateLines = [];
 let selectedOrder = [];
 
 let ocrSending = false;
+let ocrTimeoutId = null;
 
 /* =========================================
    GASへのメッセージ送信
@@ -344,16 +335,12 @@ function validParentOrigin() {
 
 function sendToApp(type, data = {}) {
   if (!validParentOrigin() || !token) {
-    alert(
-      "登録画面との接続情報が確認できません。GASから開き直してください。"
-    );
+    alert("登録画面との接続情報が確認できません。GASから開き直してください。");
     return false;
   }
 
   if (!window.opener || window.opener.closed) {
-    alert(
-      "登録画面が見つかりません。登録画面から開き直してください。"
-    );
+    alert("登録画面が見つかりません。登録画面から開き直してください。");
     return false;
   }
 
@@ -367,7 +354,7 @@ function sendToApp(type, data = {}) {
 }
 
 /* =========================================
-   GASからの返信を受信
+   GASからの返信
 ========================================= */
 
 window.addEventListener("message", event => {
@@ -383,6 +370,7 @@ window.addEventListener("message", event => {
 
   if (data.type === "OCR_RESULT") {
     ocrSending = false;
+    clearTimeout(ocrTimeoutId);
 
     const lines = Array.isArray(data.lines)
       ? data.lines
@@ -403,6 +391,7 @@ window.addEventListener("message", event => {
       document.getElementById("ocrStatus").textContent =
         "商品名として使える文字を読み取れませんでした。写真を撮り直してください。";
 
+      document.getElementById("recognizeButton").disabled = false;
       return;
     }
 
@@ -416,12 +405,12 @@ window.addEventListener("message", event => {
       "件の候補を読み取りました。使用する行を選択してください。";
 
     document.getElementById("recognizeButton").disabled = false;
-
     return;
   }
 
   if (data.type === "OCR_RESULT_ERROR") {
     ocrSending = false;
+    clearTimeout(ocrTimeoutId);
 
     document.getElementById("recognizeButton").disabled = false;
 
@@ -431,7 +420,6 @@ window.addEventListener("message", event => {
 
     return;
   }
-
 });
 
 /* =========================================
@@ -465,7 +453,6 @@ function setModeView() {
 
 /* =========================================
    バーコード読み取り
-   ZXing BrowserMultiFormatReader使用
 ========================================= */
 
 function showCameraError(message) {
@@ -499,9 +486,7 @@ async function startBarcodeCamera() {
 
     if (!window.ZXing ||
         !ZXing.BrowserMultiFormatReader) {
-      throw new Error(
-        "バーコード読み取りライブラリを読み込めませんでした。"
-      );
+      throw new Error("バーコード読み取りライブラリを読み込めませんでした。");
     }
 
     const hints = new Map();
@@ -511,11 +496,13 @@ async function startBarcodeCamera() {
       ZXing.BarcodeFormat.EAN_8
     ]);
 
-    hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+    // 通常読み取りを優先して速度を上げる
+    hints.set(ZXing.DecodeHintType.TRY_HARDER, false);
 
+    // 読み取り間隔を短縮
     barcodeReader = new ZXing.BrowserMultiFormatReader(
       hints,
-      250
+      100
     );
 
     video.setAttribute("playsinline", "");
@@ -536,7 +523,6 @@ async function startBarcodeCamera() {
         (result, error) => {
 
           if (!scanActive || sending) return;
-
           if (!result) return;
 
           const code = String(result.getText() || "")
@@ -559,7 +545,7 @@ async function startBarcodeCamera() {
 
           stopBarcodeCamera(false);
 
-          setTimeout(() => window.close(), 500);
+          setTimeout(() => window.close(), 300);
         }
       );
 
@@ -586,9 +572,7 @@ async function startBarcodeCamera() {
         "カメラを起動できません。他のアプリでカメラを使用していないか確認してください。";
     }
 
-    showCameraError(
-      "カメラを起動できませんでした。\n" + message
-    );
+    showCameraError("カメラを起動できませんでした。\n" + message);
 
   } finally {
     cameraStarting = false;
@@ -686,7 +670,7 @@ function loadPhoto(event) {
 }
 
 /* =========================================
-   画像を圧縮してBase64に変換
+   画像圧縮
 ========================================= */
 
 function compressPhoto(file) {
@@ -708,7 +692,8 @@ function compressPhoto(file) {
 
       image.onload = () => {
 
-        const maxSide = 2200;
+        // OCR速度と文字の読みやすさのバランス
+        const maxSide = 1800;
 
         const scale = Math.min(
           1,
@@ -733,11 +718,10 @@ function compressPhoto(file) {
           canvas.height
         );
 
-        let quality = 0.88;
+        let quality = 0.82;
         let dataUrl = canvas.toDataURL("image/jpeg", quality);
 
-        // Base64が大きい場合は画質を下げる
-        while (dataUrl.length > 4500000 && quality > 0.55) {
+        while (dataUrl.length > 4000000 && quality > 0.50) {
           quality -= 0.08;
           dataUrl = canvas.toDataURL("image/jpeg", quality);
         }
@@ -764,7 +748,6 @@ function compressPhoto(file) {
 
 /* =========================================
    Gemini OCR
-   画像をGASへ送信
 ========================================= */
 
 async function recognizePhoto() {
@@ -785,11 +768,10 @@ async function recognizePhoto() {
   status.textContent = "写真を準備しています…";
 
   try {
-
     const image = await compressPhoto(selectedPhoto);
 
     status.textContent =
-      "Geminiに写真を送信しています。少しお待ちください…";
+      "Geminiに写真を送信しています…";
 
     const sent = sendToApp("OCR_IMAGE_SELECTED", {
       imageBase64: image.base64,
@@ -800,19 +782,18 @@ async function recognizePhoto() {
       throw new Error("登録画面に画像を送信できませんでした。");
     }
 
-    status.textContent =
-      "Geminiが商品名を解析しています…";
+    status.textContent = "Geminiが商品名を解析しています…";
 
-    // 返信はGASからのmessageイベントで受け取る
-    // ここではタイムアウトだけ監視する
-    setTimeout(() => {
-      if (ocrSending) {
-        ocrSending = false;
-        button.disabled = false;
+    clearTimeout(ocrTimeoutId);
 
-        status.textContent =
-          "解析に時間がかかっています。もう一度お試しください。";
-      }
+    ocrTimeoutId = setTimeout(() => {
+      if (!ocrSending) return;
+
+      ocrSending = false;
+      button.disabled = false;
+
+      status.textContent =
+        "解析に時間がかかっています。もう一度お試しください。";
     }, 120000);
 
   } catch (error) {
@@ -927,7 +908,7 @@ function sendOcrText() {
   document.getElementById("ocrStatus").textContent =
     "登録画面へ送信しました。";
 
-  setTimeout(() => window.close(), 500);
+  setTimeout(() => window.close(), 300);
 }
 
 /* =========================================
@@ -948,6 +929,7 @@ function returnToApp() {
 
 window.addEventListener("pagehide", () => {
   stopBarcodeCamera(false);
+  clearTimeout(ocrTimeoutId);
 
   if (previewObjectUrl) {
     URL.revokeObjectURL(previewObjectUrl);
